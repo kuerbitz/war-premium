@@ -179,6 +179,7 @@ def nasdaq_dividends(sym):
         if d >= START.isoformat() and amt > 0:
             divs.append([d, amt])
     if not divs:
+        print(f"DEBUG {sym} dividend response: {json.dumps(js)[:1500]}", file=sys.stderr)
         raise ValueError(f"{sym}: no dividend rows returned")
     return sorted(divs)
 
