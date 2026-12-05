@@ -23,6 +23,6 @@ To refresh the data by hand, open the **Actions** tab, select **Update data and 
 |---|---|
 | 10-yr Treasury par yield | U.S. Treasury, Daily Treasury Par Yield Curve Rates (fallback: FRED DGS10) |
 | 10-yr term premium | Federal Reserve Bank of New York, Adrian–Crump–Moench (ACM) model, `ACMTP10` (fallback: FRED) |
-| RTX, ITA, IVV | Nasdaq.com unadjusted closes plus Nasdaq.com dividend history; the script adjusts for dividends itself (Class 3 method: each close before an ex-date is scaled by (P − D)/P). Fallbacks: Nasdaq.com price-only, then Stooq. All three tickers always come from the same source. Yahoo Finance is not used. |
+| RTX, ITA, IVV | Nasdaq.com daily closing prices, price only (dividends not included; Nasdaq.com has no dividend history for NYSE-listed symbols). Fallback: Stooq. All three tickers always come from the same source. Yahoo Finance is not used. |
 
 No licensed or non-public data is used.

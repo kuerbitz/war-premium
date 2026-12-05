@@ -14,12 +14,11 @@ Series pulled
   ITA    iShares U.S. Aerospace & Defense ETF daily prices
   IVV    iShares Core S&P 500 ETF daily prices (the market benchmark)
 
-Stock prices: Nasdaq.com unadjusted closing prices plus Nasdaq.com's dividend
-history. This script adjusts the closes for dividends itself, using the Class 3
-"adjusted close" method (see dividend_adjust below), so every step is visible.
-If the dividend history can't be downloaded, all three tickers fall back together
-to Nasdaq.com price-only closes, then Stooq, so the three always share one source
-and one price basis. Yahoo Finance is not used.
+Stock prices: Nasdaq.com daily closing prices (price only; dividends are not
+included, because Nasdaq.com does not publish dividend history for NYSE / NYSE Arca
+listings such as RTX, ITA and IVV). If any ticker fails, all three fall back together
+to Stooq, so the three always share one source and one price basis.
+Yahoo Finance is not used (course guidance: its dividend adjustments are opaque).
 
 If a source fails, the previous day's data for that series is kept and marked
 "stale" so the page can say so. Uses the Python standard library plus xlrd
@@ -157,70 +156,12 @@ def fred(series_id, max_age_days):
 
 
 # ---------------------------------------------------------------- stocks
-DIVIDENDS = {}  # ticker -> [[ex-date, $/share], ...], saved to data.json so the adjustment can be audited
-
-
-def money(s):
-    return float(str(s).replace("$", "").replace(",", "").strip())
-
-
-def nasdaq_dividends(sym):
-    """Cash dividends (ex-date, $/share) from Nasdaq.com's dividend history."""
-    url = f"https://api.nasdaq.com/api/quote/{sym}/dividends?assetclass={STOCKS[sym]}"
-    js = json.loads(get(url, {"Accept": "application/json, text/plain, */*"}))
-    rows = ((js.get("data") or {}).get("dividends") or {}).get("rows") or []
-    divs = []
-    for row in rows:
-        try:
-            d = dt.datetime.strptime(row["exOrEffDate"], "%m/%d/%Y").date().isoformat()
-            amt = money(row["amount"])
-        except (KeyError, ValueError, TypeError):
-            continue  # skip "N/A" rows
-        if d >= START.isoformat() and amt > 0:
-            divs.append([d, amt])
-    if not divs:
-        print(f"DEBUG {sym} dividend response: {json.dumps(js)[:1500]}", file=sys.stderr)
-        raise ValueError(f"{sym}: no dividend rows returned")
-    return sorted(divs)
-
-
-def dividend_adjust(closes, divs):
-    """Adjust unadjusted closes for cash dividends (Class 3 'adjusted close' method).
-
-    On an ex-dividend day t with dividend D, the one-day log return should be
-        ln( P_t / (P_{t-1} - D) )
-    so every close BEFORE the ex-date is scaled by the factor (P_{t-1} - D) / P_{t-1}.
-    Factors multiply going back in time. The most recent close is left unchanged.
-    """
-    dates = [d for d, _ in closes]
-    px = [p for _, p in closes]
-    adj = px[:]
-    factor = 1.0
-    div_on = {}
-    for d, amt in divs:
-        div_on[d] = div_on.get(d, 0.0) + amt
-    for i in range(len(dates) - 1, 0, -1):
-        if dates[i] in div_on:
-            prev = px[i - 1]
-            factor *= (prev - div_on[dates[i]]) / prev
-        adj[i - 1] = px[i - 1] * factor
-    return [[d, round(a, 4)] for d, a in zip(dates, adj)]
-
-
 def no_splits(points, name):
     """Stop if any one-day move is so large it is probably an unadjusted stock split."""
     for (d0, p0), (d1, p1) in zip(points, points[1:]):
         if abs(math.log(p1 / p0)) > 0.40:
             raise ValueError(f"{name}: {d0}->{d1} log return {math.log(p1 / p0):.2f}; possible split, refusing")
     return points
-
-
-def nasdaq_total_return(sym):
-    """Nasdaq.com closes, adjusted for dividends by this script."""
-    closes = no_splits(nasdaq(sym), f"{sym} (Nasdaq)")
-    divs = nasdaq_dividends(sym)
-    DIVIDENDS[sym] = divs
-    return check(dividend_adjust(closes, divs), f"{sym} (Nasdaq + dividends)", 10)
 
 
 def nasdaq(sym):
@@ -233,7 +174,7 @@ def nasdaq(sym):
     for row in js["data"]["tradesTable"]["rows"]:
         d = dt.datetime.strptime(row["date"], "%m/%d/%Y").date().isoformat()
         pts.append([d, round(float(row["close"].replace("$", "").replace(",", "")), 4)])
-    return check(clean(pts), f"{sym} (Nasdaq)", 10)
+    return check(no_splits(clean(pts), f"{sym} (Nasdaq)"), f"{sym} (Nasdaq)", 10)
 
 
 def stooq(sym):
@@ -246,9 +187,6 @@ def stooq(sym):
 
 
 STOCK_SOURCES = [
-    ("Nasdaq.com closes + Nasdaq.com dividend history",
-     "closing price adjusted for cash dividends by this page (Class 3 adjusted-close method)",
-     "https://www.nasdaq.com/market-activity", nasdaq_total_return),
     ("Nasdaq.com", "closing price (price only; excludes dividends)", "https://www.nasdaq.com/market-activity", nasdaq),
     ("Stooq", "closing price (split-adjusted)", "https://stooq.com/", stooq),
 ]
@@ -326,8 +264,6 @@ def main():
         if got:
             out[s] = {"label": labels[s], "units": "$/share, " + basis, "source": name,
                       "source_url": url, "status": "ok", "data": got[s]}
-            if fn is nasdaq_total_return and s in DIVIDENDS:
-                out[s]["dividends"] = DIVIDENDS[s]  # [[ex-date, $/share]] used in the adjustment
         else:
             keep_old(s, "all stock sources failed")
 
